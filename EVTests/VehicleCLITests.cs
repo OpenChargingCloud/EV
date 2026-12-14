@@ -478,6 +478,89 @@ namespace cloud.charging.open.EV.Tests
 
         #endregion
 
+        #region StatusPlugInUnplugStopAndChargeWorkAtTheCommandLine
+
+        [Test]
+        public async Task StatusPlugInUnplugStopAndChargeWorkAtTheCommandLine()
+        {
+
+            using var cli = new VehicleCLI(Vehicle());
+
+            var initialStatus = await cli.Execute("status");
+            Assert.Multiple(() => {
+                Assert.That(initialStatus, Has.Some.Contains("vehicle   EV"));
+                Assert.That(initialStatus, Has.Some.Contains("link      not plugged in"));
+                Assert.That(initialStatus, Has.Some.Contains("charging  idle"));
+            });
+
+            var plugged = await cli.Execute("plugIn direct");
+            Assert.That(plugged.Single(), Is.EqualTo("plugged in directly"));
+
+            var pluggedStatus = await cli.Execute("status");
+            Assert.That(pluggedStatus, Has.Some.Contains("link      plugged in over direct"));
+
+            var unplugged = await cli.Execute("unplug");
+            Assert.That(unplugged.Single(), Is.EqualTo("unplugged"));
+
+            var unpluggedAgain = await cli.Execute("unplug");
+            Assert.That(unpluggedAgain.Single(), Is.EqualTo("this vehicle was not plugged in"));
+
+            var badMedium = await cli.Execute("plugIn bluetooth");
+            Assert.That(badMedium.Single(), Does.StartWith("Usage: plugIn"));
+
+            var stoppedIdle = await cli.Execute("stop");
+            Assert.That(stoppedIdle.Single(), Is.EqualTo("no session is running on this vehicle"));
+
+            var pauseConflict = await cli.Execute("charge pause pause-resume");
+            Assert.That(pauseConflict.Single(), Does.Contain("pause").And.Contain("pause-resume"));
+
+            var badResume = await cli.Execute("charge resume not-hex");
+            Assert.That(badResume.Single(), Does.Contain("hexadecimal"));
+
+            var plugIn = new PlugInCommand(cli);
+            Assert.That(plugIn.Suggest([ "plugIn" ]).Select(s => s.Suggestion),
+                        Is.EqualTo(new[] { "plugIn direct", "plugIn slac", "plugIn t1s" }));
+
+            var charge = new ChargeCommand(cli);
+            Assert.That(charge.Suggest([ "charge" ]).Select(s => s.Suggestion),
+                        Is.EqualTo(new[] { "charge pause", "charge pause-resume", "charge resume" }));
+
+        }
+
+        #endregion
+
+        #region OverSSHAViewerMayRunStatusButNotPlugInOrStop
+
+        [Test]
+        public async Task OverSSHAViewerMayRunStatusButNotPlugInOrStop()
+        {
+
+            var ev = await TestPorts.StartedOnFreshPorts(() => Vehicle(SSH: true));
+
+            await using var client = await SignIn(User_Id.Parse("viewer2"), Role.Viewer.Name);
+            var (shell, screen)    = await Open(client);
+
+            await screen.WaitFor($"{ev.VehicleName}> ");
+
+            var mark = screen.Text.Length;
+            await shell.WriteAsync("status\r");
+            var statusOut = await screen.WaitFor("charging  idle", mark);
+            Assert.That(statusOut, Does.Contain("vehicle   EV"));
+
+            mark = screen.Text.Length;
+            await shell.WriteAsync("plugIn direct\r");
+            var plugInRefused = await screen.WaitFor("may not do that here", mark);
+            Assert.That(plugInRefused, Does.Contain(VehicleAccess.Driver.Name));
+
+            mark = screen.Text.Length;
+            await shell.WriteAsync("stop\r");
+            var stopRefused = await screen.WaitFor("may not do that here", mark);
+            Assert.That(stopRefused, Does.Contain(VehicleAccess.Driver.Name));
+
+        }
+
+        #endregion
+
     }
 
 }

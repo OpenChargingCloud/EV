@@ -450,6 +450,11 @@ namespace cloud.charging.open.EV
                 return ErrorJSON(Request, HTTPStatusCode.BadRequest,
                                  "Name a station to connect to or choose one the last discovery found - not both.");
 
+            if (pause && pauseResume)
+                return ErrorJSON(Request, HTTPStatusCode.BadRequest,
+                                 "'pause' ends the session paused and stops there; 'pauseResume' goes on to rejoin it. " +
+                                 "They ask for different runs.");
+
             if (resume is not null && !IsHexadecimal(resume))
                 return ErrorJSON(Request, HTTPStatusCode.BadRequest,
                                  "'resume' is a paused session's identification in hexadecimal.");

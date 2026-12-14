@@ -171,6 +171,116 @@ namespace cloud.charging.open.EV.Tests
 
         #endregion
 
+        #region APartialVehicleUpdateCannotSetSoCAboveSavedTarget()
+
+        /// <summary>
+        /// A partial update to the vehicle section checks SoC &lt;= targetSoC
+        /// against the merged state, so saving "--soc 80" next to an already
+        /// saved target of 60 % is refused instead of writing a file the next
+        /// start rejects.
+        /// </summary>
+        [Test]
+        public async Task APartialVehicleUpdateCannotSetSoCAboveSavedTarget()
+        {
+
+            using var http = await SignedIn();
+
+            var setTarget = await http.PutAsync("api/v1/configuration/vehicle",
+                                                JSONBody(new JProperty("stateOfChargePercent",       20),
+                                                         new JProperty("targetStateOfChargePercent", 60)));
+
+            Assert.That(setTarget.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+            var tooHighSoC = await http.PutAsync("api/v1/configuration/vehicle",
+                                                 JSONBody(new JProperty("stateOfChargePercent", 80)));
+
+            var tooLowTarget = await http.PutAsync("api/v1/configuration/vehicle",
+                                                   JSONBody(new JProperty("targetStateOfChargePercent", 10)));
+
+            Assert.Multiple(() => {
+                Assert.That(tooHighSoC.  StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "SoC above saved target");
+                Assert.That(tooLowTarget.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "target below saved SoC");
+            });
+
+            // The saved file remains parseable on restart.
+            var saved = JObject.Parse(File.ReadAllText(Node.ConfigFile.Path));
+            Assert.That(cloud.charging.open.EV.Configuration.EVConfiguration.TryParse(saved, out _, out var parseError),
+                        Is.True, parseError);
+
+        }
+
+        #endregion
+
+        #region APartialSessionUpdateCannotCombineMCSWithPinnedIso2()
+
+        /// <summary>
+        /// A partial update to the session section checks MCS vs pinned ISO
+        /// 15118-2 against the merged state in both directions, while allowing
+        /// simultaneous clearing or switching to "both".
+        /// </summary>
+        [Test]
+        public async Task APartialSessionUpdateCannotCombineMCSWithPinnedIso2()
+        {
+
+            using var http = await SignedIn();
+
+            var pinIso2 = await http.PutAsync("api/v1/configuration/session",
+                                              JSONBody(new JProperty("protocol", "2")));
+            Assert.That(pinIso2.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+            var mcsOntoIso2 = await http.PutAsync("api/v1/configuration/session",
+                                                  JSONBody(new JProperty("mode", "mcs")));
+            Assert.That(mcsOntoIso2.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+            var mcsWithBoth = await http.PutAsync("api/v1/configuration/session",
+                                                  JSONBody(new JProperty("protocol", "both"),
+                                                           new JProperty("mode",     "mcs")));
+            Assert.That(mcsWithBoth.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+            var iso2OntoMcs = await http.PutAsync("api/v1/configuration/session",
+                                                  JSONBody(new JProperty("protocol", "2")));
+            Assert.That(iso2OntoMcs.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+            var clearModeAndPinIso2 = await http.PutAsync("api/v1/configuration/session",
+                                                          JSONBody(new JProperty("protocol", "2"),
+                                                                   new JProperty("mode",     JValue.CreateNull())));
+            Assert.That(clearModeAndPinIso2.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+            var saved = JObject.Parse(File.ReadAllText(Node.ConfigFile.Path));
+            Assert.That(cloud.charging.open.EV.Configuration.EVConfiguration.TryParse(saved, out _, out var parseError),
+                        Is.True, parseError);
+
+        }
+
+        #endregion
+
+        #region PostSessionStartRefusesPauseAndPauseResumeTogether()
+
+        /// <summary>
+        /// POST /api/v1/session refuses pause and pauseResume together,
+        /// matching EVCLI's --pause and --pause-resume check.
+        /// </summary>
+        [Test]
+        public async Task PostSessionStartRefusesPauseAndPauseResumeTogether()
+        {
+
+            using var http = await SignedIn();
+
+            var response = await http.PostAsync("api/v1/session",
+                                                JSONBody(new JProperty("pause",       true),
+                                                         new JProperty("pauseResume", true)));
+
+            var body = JObject.Parse(await response.Content.ReadAsStringAsync());
+
+            Assert.Multiple(() => {
+                Assert.That(response.StatusCode,         Is.EqualTo(HttpStatusCode.BadRequest));
+                Assert.That(body.Value<String>("error"), Does.Contain("pause").And.Contain("pauseResume"));
+            });
+
+        }
+
+        #endregion
+
     }
 
 }

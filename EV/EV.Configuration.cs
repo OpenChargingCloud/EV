@@ -27,6 +27,7 @@ using org.GraphDefined.Vanaheimr.Norn.NTS;
 using org.GraphDefined.Vanaheimr.Hermod.DNS;
 
 using cloud.charging.open.protocols.ISO15118.SDP.Messages;
+using cloud.charging.open.protocols.ISO15118.StateMachines;
 using cloud.charging.open.protocols.ISO15118.T1S.Transport;
 
 using cloud.charging.open.EV.ISO15118;
@@ -130,6 +131,21 @@ namespace cloud.charging.open.EV
 
             try
             {
+
+                // Check the invariant against the merged state, not only the
+                // delta: saving "--soc 80" next to an already-saved
+                // "targetStateOfChargePercent": 60 would otherwise produce a
+                // configuration file the next start refuses.
+                var effectiveSoC       = configuration.StateOfCharge_percent       ?? StateOfCharge_percent;
+                var effectiveTargetSoC = configuration.TargetStateOfCharge_percent ?? TargetStateOfCharge_percent;
+
+                if (effectiveSoC > effectiveTargetSoC)
+                {
+                    Error = $"'{VehicleConfiguration.SectionName}.stateOfChargePercent' ({effectiveSoC.ToString(CultureInfo.InvariantCulture)} %) is above " +
+                            $"'{VehicleConfiguration.SectionName}.targetStateOfChargePercent' ({effectiveTargetSoC.ToString(CultureInfo.InvariantCulture)} %), " +
+                             "so there would be nothing to charge.";
+                    return false;
+                }
 
                 // Everything this refuses is the file's: read, merged, written.
                 if (!ConfigFile.TryMergeSection(VehicleConfiguration.SectionName, configuration.ToJSON(), out Error))
@@ -326,7 +342,11 @@ namespace cloud.charging.open.EV
             {
 
                 // Everything this refuses is the file's: read, merged, written.
-                if (!ConfigFile.TryMergeSection(V2GConfiguration.SectionName, configuration.ToJSON(), out Error))
+                // Explicit null for "interface" must be passed as Removed
+                // because JsonMergeSettings ignores null values during merge.
+                IEnumerable<String> removed = configuration.NoInterface ? [ "interface" ] : [];
+
+                if (!ConfigFile.TryMergeSection(V2GConfiguration.SectionName, configuration.ToJSON(), removed, out Error))
                 {
                     NotSaved = true;
                     return false;
@@ -717,8 +737,28 @@ namespace cloud.charging.open.EV
             try
             {
 
+                // Check cross-field invariants against the merged state, not
+                // only the delta: saving "mode": "mcs" onto a file whose
+                // "protocol" is already pinned to "2" (or vice versa) would
+                // otherwise leave a configuration file the next start refuses.
+                var cleared            = configuration.Cleared ?? (IReadOnlySet<String>) new HashSet<String>();
+                var effectiveProtocol  = cleared.Contains("protocol") ? null : configuration.Protocol  ?? SessionSettings.Protocol;
+                var effectiveOfferBoth = cleared.Contains("protocol") ? null : configuration.OfferBoth ?? SessionSettings.OfferBoth;
+                var effectiveMCS       = cleared.Contains("mode")     ? null : configuration.MCS       ?? SessionSettings.MCS;
+
+                if (effectiveMCS == true &&
+                    effectiveProtocol == ProtocolVariant.Iso15118_2 &&
+                    effectiveOfferBoth != true)
+                {
+                    Error = $"'{SessionConfiguration.SectionName}.mode' \"mcs\" is an ISO 15118-20 session, and " +
+                            $"'{SessionConfiguration.SectionName}.protocol' is pinned to \"2\".";
+                    return false;
+                }
+
                 // Everything this refuses is the file's: read, merged, written.
-                if (!ConfigFile.TryMergeSection(SessionConfiguration.SectionName, configuration.ToJSON(), out Error))
+                // Fields explicitly set to null must be passed as Removed
+                // because JsonMergeSettings ignores null values during merge.
+                if (!ConfigFile.TryMergeSection(SessionConfiguration.SectionName, configuration.ToJSON(), cleared, out Error))
                 {
                     NotSaved = true;
                     return false;
