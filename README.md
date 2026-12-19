@@ -27,7 +27,7 @@ be typed at while it runs among them.
 | `ISO15118/V2GSession.cs` | one session, from the TCP connection to `SessionStop` |
 | `ISO15118/VehicleCredentials.cs` | the credentials a session was given, turned into the shapes it needs - and checked against the roots this vehicle believes |
 | `Configuration/` | one record per section of the configuration file that is the vehicle's: `vehicle`, `v2g`, `session` |
-| `CommandLine/` | what can be typed at the running vehicle, at the console and over SSH: `VehicleCLI`, and one file per command beside the node's - `status`, `plugIn`, `unplug`, `discover`, `charge`, `stop` |
+| `CommandLine/` | what can be typed at the running vehicle, at the console and over SSH: `VehicleCLI`, and one file per command beside the node's - `status`, `plugIn`, `unplug`, `pair`, `t1s`, `discover`, `charge`, `stop` |
 | `Frontend/` | the web interface: TypeScript and SCSS, bundled by webpack and embedded into the assembly |
 
 Everything a running vehicle is before it is a vehicle - its log, its
@@ -255,10 +255,10 @@ administrators included, and the vehicle adds no folder of its own - see
 
 The command line itself - at the console and over SSH - is this library's:
 `VehicleCLI` and the commands beside it in `CommandLine/` - `status`, `plugIn`,
-`unplug`, `discover`, `charge` and `stop` - calling the same operations as the
-web interface. The vehicle makes it for every session over SSH, so every program
-that runs a vehicle offers the same commands; a new one is a new file there,
-tested in `EVTests/VehicleCLITests.cs`.
+`unplug`, `pair`, `t1s`, `discover`, `charge` and `stop` - calling the same
+operations as the web interface. The vehicle makes it for every session over
+SSH, so every program that runs a vehicle offers the same commands; a new one
+is a new file there, tested in `EVTests/VehicleCLITests.cs`.
 
 The sign-in's password, every API key and the session cookie travel with every
 request, and with `--any` over plain HTTP they cross the network in the clear;

@@ -525,6 +525,35 @@ namespace cloud.charging.open.EV.Tests
             Assert.That(charge.Suggest([ "charge" ]).Select(s => s.Suggestion),
                         Is.EqualTo(new[] { "charge pause", "charge pause-resume", "charge resume" }));
 
+            var pairUnconfigured = await cli.Execute("pair");
+            Assert.That(pairUnconfigured.Single(), Does.Contain("--slac-peer"));
+
+            var pairTooMany = await cli.Execute("pair extra");
+            Assert.That(pairTooMany.Single(), Does.StartWith("Usage: pair"));
+
+            var t1sUnconfigured = await cli.Execute("t1s");
+            Assert.That(t1sUnconfigured.Single(), Does.Contain("--t1s-transport"));
+
+            var t1sTooMany = await cli.Execute("t1s extra");
+            Assert.That(t1sTooMany.Single(), Does.StartWith("Usage: t1s"));
+
+            var pair = new PairCommand(cli);
+            Assert.That(pair.Suggest([ "pa" ]).Select(s => s.Suggestion), Is.EqualTo(new[] { "pair" }));
+
+            var t1s = new T1SCommand(cli);
+            Assert.That(t1s.Suggest([ "t1" ]).Select(s => s.Suggestion), Is.EqualTo(new[] { "t1s" }));
+
+            Assert.Multiple(() => {
+                Assert.That(
+                    PairCommand.Outcome(JObject.Parse("""{ "outcome": "paired", "peer": "127.0.0.1:9000", "elapsed_ms": 42.4, "nid": "AABB" }""")),
+                    Is.EqualTo("paired with 127.0.0.1:9000 in 42 ms, network AABB")
+                );
+                Assert.That(
+                    T1SCommand.Outcome(JObject.Parse("""{ "outcome": "attached", "nodeId": 2, "medium": "udp", "elapsed_ms": 15.2, "weight": 3, "coordinator": "00:11" }""")),
+                    Is.EqualTo("on the bus as node 2 over udp in 15 ms, 3 opportunities per cycle, coordinator 00:11")
+                );
+            });
+
         }
 
         #endregion
@@ -551,6 +580,16 @@ namespace cloud.charging.open.EV.Tests
             await shell.WriteAsync("plugIn direct\r");
             var plugInRefused = await screen.WaitFor("may not do that here", mark);
             Assert.That(plugInRefused, Does.Contain(VehicleAccess.Driver.Name));
+
+            mark = screen.Text.Length;
+            await shell.WriteAsync("pair\r");
+            var pairRefused = await screen.WaitFor("may not do that here", mark);
+            Assert.That(pairRefused, Does.Contain(VehicleAccess.Driver.Name));
+
+            mark = screen.Text.Length;
+            await shell.WriteAsync("t1s\r");
+            var t1sRefused = await screen.WaitFor("may not do that here", mark);
+            Assert.That(t1sRefused, Does.Contain(VehicleAccess.Driver.Name));
 
             mark = screen.Text.Length;
             await shell.WriteAsync("stop\r");
